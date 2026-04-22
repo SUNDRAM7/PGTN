@@ -1,0 +1,2 @@
+Dataset,Experiment,Training Time (s),Best Val Acc,Test Acc at Best Val
+ArticularyWordRecognition,001,38.51667237281799,0.9454545454545454,0.95
