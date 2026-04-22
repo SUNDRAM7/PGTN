@@ -14,7 +14,7 @@ class FeedForward(Module):
     def forward(self, x):
 
         x = self.linear_1(x)
-        x = F.relu(x)
+        x = F.gelu(x)
         x = self.linear_2(x)
 
         return x

@@ -5,7 +5,13 @@ import numpy as np
 
 class TimeSeriesDataset(Dataset):
     def __init__(self, X, y):
-        self.X = torch.tensor(np.stack(X), dtype=torch.float32)
+        X = np.asarray(X, dtype=np.float32)
+        mean = X.mean(axis=2, keepdims=True)
+        std = X.std(axis=2, keepdims=True)
+        X = (X - mean) / (std + 1e-8)
+        X = np.nan_to_num(X)
+
+        self.X = torch.tensor(X, dtype=torch.float32)
         self.y = torch.tensor(y, dtype=torch.long)
 
     def __len__(self):

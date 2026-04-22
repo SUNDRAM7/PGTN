@@ -22,18 +22,18 @@ def parse_args(argv=None):
     parser.add_argument("--dataset_name", type=str, default=DEFAULT_DATASET_NAME)
     parser.add_argument("--experiment_run", type=str, default="001")
     parser.add_argument("--batch_size", type=int, default=32)
-    parser.add_argument("--num_prototypes", type=int, default=5)
-    parser.add_argument("--feature_dim", type=int, default=128)
+    parser.add_argument("--num_prototypes", type=int, default=2)
+    parser.add_argument("--feature_dim", type=int, default=256)
 
-    parser.add_argument("--d_model", type=int, default=128)
-    parser.add_argument("--d_hidden", type=int, default=128)
+    parser.add_argument("--d_model", type=int, default=256)
+    parser.add_argument("--d_hidden", type=int, default=256)
     parser.add_argument("--q", type=int, default=8)
     parser.add_argument("--v", type=int, default=8)
     parser.add_argument("--h", type=int, default=4)
     parser.add_argument("--N", type=int, default=4)
 
-    parser.add_argument("--dropout", type=float, default=0.1)
-    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--dropout", type=float, default=0.05)
+    parser.add_argument("--lr", type=float, default=5e-4)
 
     parser.add_argument("--pe", dest="pe", action="store_true")
     parser.add_argument("--no_pe", dest="pe", action="store_false")
@@ -41,11 +41,11 @@ def parse_args(argv=None):
 
     parser.add_argument("--mask", dest="mask", action="store_true")
     parser.add_argument("--no_mask", dest="mask", action="store_false")
-    parser.set_defaults(mask=True)
+    parser.set_defaults(mask=False)
 
     parser.add_argument("--num_runs", type=int, default=1)
     parser.add_argument("--random_seed", type=int, default=21)
-    parser.add_argument("--num_epochs", type=int, default=50)
+    parser.add_argument("--num_epochs", type=int, default=150)
     parser.add_argument("--hyperparameter_tuning", type=int, default=0)
 
     args = parser.parse_args(argv)

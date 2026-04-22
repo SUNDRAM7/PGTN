@@ -52,8 +52,17 @@ class ProtoLayer(nn.Module):
 
 
 class ProtoPGTN(nn.Module):
-    def __init__(self, num_classes, num_dimensions, num_prototypes=5, feature_dim=128):
+    def __init__(
+        self,
+        num_classes,
+        num_dimensions,
+        num_prototypes=None,
+        feature_dim=None,
+    ):
         super(ProtoPGTN, self).__init__()
+        num_prototypes = args.num_prototypes if num_prototypes is None else num_prototypes
+        feature_dim = args.feature_dim if feature_dim is None else feature_dim
+        self.num_prototypes_per_class = num_prototypes
 
         self.features = Gated_Transformer(
             d_model=args.d_model,
@@ -66,13 +75,24 @@ class ProtoPGTN(nn.Module):
             N=args.N,
             device="cuda" if torch.cuda.is_available() else "cpu",
             dropout=args.dropout,
-            pe=args.pe,
-            mask=args.mask,
+            pe=True,
+            mask=False,
         )
 
-        self.feature_adapter = nn.Sequential(nn.LazyLinear(feature_dim), nn.ReLU())
+        self.feature_adapter = nn.Sequential(
+            nn.LazyLinear(feature_dim),
+            nn.LayerNorm(feature_dim),
+            nn.GELU(),
+        )
         self.proto_layer = ProtoLayer(num_classes * num_prototypes, feature_dim)
         self.fc_layer = nn.Linear(num_classes * num_prototypes, num_classes)
+        with torch.no_grad():
+            self.fc_layer.weight.zero_()
+            self.fc_layer.bias.zero_()
+            for c in range(num_classes):
+                start = c * num_prototypes
+                end = start + num_prototypes
+                self.fc_layer.weight[c, start:end] = 1.0
 
     def forward(self, x):
         """
@@ -120,7 +140,16 @@ class ProtoPGTN(nn.Module):
                 sim_matrix = torch.mm(enc, prototypes.t())
 
                 for proto_id in range(n_proto):
-                    batch_max_sim, batch_max_idx = torch.max(sim_matrix[:, proto_id], dim=0)
+                    proto_class = proto_id // self.num_prototypes_per_class
+                    class_mask = y_batch == proto_class
+                    valid_sims = sim_matrix[class_mask, proto_id]
+                    batch_valid_idx = torch.where(class_mask)[0]
+
+                    if valid_sims.numel() == 0:
+                        continue
+
+                    batch_max_sim, local_idx = torch.max(valid_sims, dim=0)
+                    batch_max_idx = batch_valid_idx[local_idx]
                     if batch_max_sim > max_sims[proto_id]:
                         max_sims[proto_id] = batch_max_sim
                         max_indices[proto_id] = start + batch_max_idx
@@ -130,6 +159,8 @@ class ProtoPGTN(nn.Module):
             self.proto_info = []
             for proto_id in range(n_proto):
                 max_idx = max_indices[proto_id].item()
+                if max_idx < 0:
+                    continue
                 max_sim = max_sims[proto_id].item()
 
                 raw_feature = self.feature_adapter(
@@ -168,7 +199,12 @@ def check_gpu_usage():
 
 
 def construct_ProtoPGTN(num_classes, num_dimensions):
-    return ProtoPGTN(num_classes=num_classes, num_dimensions=num_dimensions)
+    return ProtoPGTN(
+        num_classes=num_classes,
+        num_dimensions=num_dimensions,
+        num_prototypes=args.num_prototypes,
+        feature_dim=args.feature_dim,
+    )
 
 
 def train(model, train_loader: DataLoader, epoch, device, optimizer, criterion):
@@ -364,7 +400,12 @@ def k_fold_cross_validation(k, model_class, train_data, device, criterion, args)
         train_loader = DataLoader(train_dataset, batch_size=args.batch_size, shuffle=True)
         val_loader = DataLoader(val_dataset, batch_size=args.batch_size, shuffle=False)
 
-        model = model_class(num_classes=num_classes, num_dimensions=num_dimensions).to(device)
+        model = model_class(
+            num_classes=num_classes,
+            num_dimensions=num_dimensions,
+            num_prototypes=args.num_prototypes,
+            feature_dim=args.feature_dim,
+        ).to(device)
 
         optimizer = optim.Adam(model.parameters(), lr=args.lr)
         scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, factor=0.5)

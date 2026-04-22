@@ -78,6 +78,7 @@ class Gated_Transformer(Module):
 
         self.embedding_channel = nn.Linear(d_channel, d_model)
         self.embedding_input = nn.Linear(d_input, d_model)
+        self.embed_dropout = nn.Dropout(p=dropout)
 
         self.gate = nn.Linear(d_model * d_input + d_model * d_channel, 2)
         self.pe = pe
@@ -110,11 +111,14 @@ class Gated_Transformer(Module):
             )
             encoding_1 = encoding_1 + pe.unsqueeze(0)
 
+        encoding_1 = self.embed_dropout(encoding_1)
+
         for encoder in self.encoder_list_1:
             encoding_1, _ = encoder(encoding_1, stage)
 
         # channel-wise / spatial branch
         encoding_2 = self.embedding_input(x.transpose(-1, -2))
+        encoding_2 = self.embed_dropout(encoding_2)
         for encoder in self.encoder_list_2:
             encoding_2, _ = encoder(encoding_2, stage)
 

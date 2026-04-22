@@ -23,6 +23,11 @@ class TimeSeriesDataset(Dataset):
                 "Check .ts parsing and sequence lengths."
             )
 
+        mean = X.mean(axis=2, keepdims=True)
+        std = X.std(axis=2, keepdims=True)
+        X = (X - mean) / (std + 1e-8)
+        X = np.nan_to_num(X)
+
         self.X = torch.tensor(X, dtype=torch.float32)
         self.y = torch.tensor(y, dtype=torch.long)
 

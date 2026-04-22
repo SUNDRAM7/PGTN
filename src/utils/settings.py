@@ -20,14 +20,14 @@ def parse_args():
         "--batch_size", type=int, default=32, help="Batch size for training"
     )
     parser.add_argument(
-        "--num_prototypes", type=int, default=5, help="Number of prototypes per class"
+        "--num_prototypes", type=int, default=2, help="Number of prototypes per class"
     )
     parser.add_argument(
-        "--feature_dim", type=int, default=128, help="Feature dimension after adapter"
+        "--feature_dim", type=int, default=256, help="Feature dimension after adapter"
     )
-    parser.add_argument("--d_model", type=int, default=128, help="Transformer d_model")
+    parser.add_argument("--d_model", type=int, default=256, help="Transformer d_model")
     parser.add_argument(
-        "--d_hidden", type=int, default=128, help="Transformer hidden dim"
+        "--d_hidden", type=int, default=256, help="Transformer hidden dim"
     )
     parser.add_argument(
         "--q", type=int, default=8, help="Number of query heads per attention"
@@ -37,10 +37,10 @@ def parse_args():
     )
     parser.add_argument("--h", type=int, default=4, help="Number of attention heads")
     parser.add_argument("--N", type=int, default=4, help="Number of Transformer layers")
-    parser.add_argument("--dropout", type=float, default=0.1, help="Dropout rate")
-    parser.add_argument("--lr", type=float, default=0.001, help="Learning rate")
+    parser.add_argument("--dropout", type=float, default=0.05, help="Dropout rate")
+    parser.add_argument("--lr", type=float, default=0.0005, help="Learning rate")
     parser.add_argument("--pe", type=bool, default=True, help="Use positional encoding")
-    parser.add_argument("--mask", type=bool, default=True, help="Use attention mask")
+    parser.add_argument("--mask", type=bool, default=False, help="Use attention mask")
     parser.add_argument(
         "--num_runs", type=int, default=1, help="Number of experiment runs"
     )
@@ -51,7 +51,7 @@ def parse_args():
         help="Random seed for K-fold cross validation",
     )
     parser.add_argument(
-        "--num_epochs", type=int, default=50, help="Number of epochs for training"
+        "--num_epochs", type=int, default=150, help="Number of epochs for training"
     )
 
     parser.add_argument(

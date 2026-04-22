@@ -56,8 +56,17 @@ class ProtoLayer(nn.Module):
 
 
 class ProtoPGTN(nn.Module):
-    def __init__(self, num_classes, num_dimensions, num_prototypes=5, feature_dim=128):
+    def __init__(
+        self,
+        num_classes,
+        num_dimensions,
+        num_prototypes=None,
+        feature_dim=None,
+    ):
         super(ProtoPGTN, self).__init__()
+        num_prototypes = args.num_prototypes if num_prototypes is None else num_prototypes
+        feature_dim = args.feature_dim if feature_dim is None else feature_dim
+        self.num_prototypes_per_class = num_prototypes
         # Gated Transformer for feature extraction
         self.features = Gated_Transformer(
             d_model=args.d_model,
@@ -71,13 +80,24 @@ class ProtoPGTN(nn.Module):
             device="cuda" if torch.cuda.is_available() else "cpu",
             dropout=args.dropout,
             pe=True,
-            mask=True,
+            mask=False,
             d_output=num_classes,
         )
         # Feature adapter to map to feature_dim
-        self.feature_adapter = nn.Sequential(nn.LazyLinear(feature_dim), nn.ReLU())
+        self.feature_adapter = nn.Sequential(
+            nn.LazyLinear(feature_dim),
+            nn.LayerNorm(feature_dim),
+            nn.GELU(),
+        )
         self.proto_layer = ProtoLayer(num_classes * num_prototypes, feature_dim)
         self.fc_layer = nn.Linear(num_classes * num_prototypes, num_classes)
+        with torch.no_grad():
+            self.fc_layer.weight.zero_()
+            self.fc_layer.bias.zero_()
+            for c in range(num_classes):
+                start = c * num_prototypes
+                end = start + num_prototypes
+                self.fc_layer.weight[c, start:end] = 1.0
 
     def forward(self, x):
         x = x.transpose(1, 2)
@@ -104,7 +124,16 @@ class ProtoPGTN(nn.Module):
             sim_matrix = torch.mm(encodings, prototypes.t())
 
             for proto_id in range(self.proto_layer.n_proto):
-                max_sim, max_idx = torch.max(sim_matrix[:, proto_id], dim=0)
+                proto_class = proto_id // self.num_prototypes_per_class
+                class_mask = y == proto_class
+                valid_sims = sim_matrix[class_mask, proto_id]
+                class_indices = torch.where(class_mask)[0]
+
+                if valid_sims.numel() == 0:
+                    continue
+
+                max_sim, local_idx = torch.max(valid_sims, dim=0)
+                max_idx = class_indices[local_idx]
 
                 raw_feature = self.feature_adapter(self.features(x, stage="train"))[
                     max_idx
@@ -152,18 +181,28 @@ class ProtoPGTN(nn.Module):
 
                 sim_matrix = torch.mm(enc, prototypes.t())
                 for proto_id in range(n_proto):
-                    batch_max_sim, batch_max_idx = torch.max(
-                        sim_matrix[:, proto_id], dim=0
-                    )
+                    proto_class = proto_id // self.num_prototypes_per_class
+                    class_mask = y_batch == proto_class
+                    valid_sims = sim_matrix[class_mask, proto_id]
+                    batch_valid_idx = torch.where(class_mask)[0]
+
+                    if valid_sims.numel() == 0:
+                        continue
+
+                    batch_max_sim, local_idx = torch.max(valid_sims, dim=0)
+                    batch_max_idx = batch_valid_idx[local_idx]
+                    global_candidate_idx = start + batch_max_idx
                     if batch_max_sim > max_sims[proto_id]:
                         max_sims[proto_id] = batch_max_sim
-                        max_indices[proto_id] = start + batch_max_idx  # 全局索引
+                        max_indices[proto_id] = global_candidate_idx
 
                 print(f"{min(end, num_samples)}/{num_samples}", end="\r")
 
             self.proto_info = []
             for proto_id in range(n_proto):
                 max_idx = max_indices[proto_id].item()
+                if max_idx < 0:
+                    continue
                 max_sim = max_sims[proto_id].item()
                 raw_feature = self.feature_adapter(
                     self.features(x[[max_idx]], stage="train")
@@ -196,7 +235,12 @@ def check_gpu_usage():
 
 
 def construct_ProtoPGTN(num_classes, num_dimensions):
-    model = ProtoPGTN(num_classes=num_classes, num_dimensions=num_dimensions)
+    model = ProtoPGTN(
+        num_classes=num_classes,
+        num_dimensions=num_dimensions,
+        num_prototypes=args.num_prototypes,
+        feature_dim=args.feature_dim,
+    )
     return model
 
 
@@ -396,7 +440,12 @@ def k_fold_cross_validation(k, model_class, train_data, device, criterion, args)
         )
         val_loader = DataLoader(val_dataset, batch_size=args.batch_size, shuffle=False)
 
-        model = model_class(num_classes=num_classes, num_dimensions=num_dimensions)
+        model = model_class(
+            num_classes=num_classes,
+            num_dimensions=num_dimensions,
+            num_prototypes=args.num_prototypes,
+            feature_dim=args.feature_dim,
+        )
         model = model.to(device)
 
         optimizer = optim.Adam(model.parameters(), lr=args.lr)

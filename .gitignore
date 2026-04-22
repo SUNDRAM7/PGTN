@@ -1,0 +1,7 @@
+# Local datasets kept out of GitHub to avoid large pushes
+datasets/PhonemeSpectra/
+datasets/GunPoint/
+
+# Python cache artifacts
+__pycache__/
+*.py[cod]

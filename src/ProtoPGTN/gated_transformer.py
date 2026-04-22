@@ -90,11 +90,24 @@ class Gated_Transformer(Module):
 
         self.embedding_channel = torch.nn.Linear(d_channel, d_model)
         self.embedding_input = torch.nn.Linear(d_input, d_model)
+        self.embed_dropout = torch.nn.Dropout(p=dropout)
 
         self.gate = torch.nn.Linear(d_model * d_input + d_model * d_channel, 2)
         self.pe = pe
         self._d_input = d_input
         self._d_model = d_model
+
+    def _positional_encoding(self, length, d_model, device):
+        pe = torch.zeros(length, d_model, device=device)
+        position = torch.arange(0, length, device=device).unsqueeze(1).float()
+        div_term = torch.exp(
+            torch.arange(0, d_model, 2, device=device).float()
+            * (-(math.log(10000.0) / d_model))
+        )
+        pe[:, 0::2] = torch.sin(position * div_term)
+        if d_model > 1:
+            pe[:, 1::2] = torch.cos(position * div_term)
+        return pe
 
     def forward(self, x, stage):
         # step-wise
@@ -102,16 +115,12 @@ class Gated_Transformer(Module):
         encoding_1 = self.embedding_channel(x)
 
         if self.pe:
-            pe = torch.ones_like(encoding_1[0])
-            position = torch.arange(0, self._d_input).unsqueeze(-1)
-            temp = torch.Tensor(range(0, self._d_model, 2))
-            temp = temp * -(math.log(10000) / self._d_model)
-            temp = torch.exp(temp).unsqueeze(0)
-            temp = torch.matmul(position.float(), temp)
-            pe[:, 0::2] = torch.sin(temp)
-            pe[:, 1::2] = torch.cos(temp)
+            pe = self._positional_encoding(
+                length=self._d_input, d_model=self._d_model, device=x.device
+            )
+            encoding_1 = encoding_1 + pe.unsqueeze(0)
 
-            encoding_1 = encoding_1 + pe
+        encoding_1 = self.embed_dropout(encoding_1)
 
         for encoder in self.encoder_list_1:
             encoding_1, _ = encoder(encoding_1, stage)
@@ -119,6 +128,7 @@ class Gated_Transformer(Module):
         # channel-wise
         # score matrix is channel-wise, default no mask and pe
         encoding_2 = self.embedding_input(x.transpose(-1, -2))
+        encoding_2 = self.embed_dropout(encoding_2)
         for encoder in self.encoder_list_2:
             encoding_2, _ = encoder(encoding_2, stage)
         # 3D to 2D
